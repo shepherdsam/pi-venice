@@ -191,6 +191,37 @@ export function costNumber(value: any): number {
   return typeof value === "number" ? value : 0;
 }
 
+const PI_THINKING_LEVEL_TO_EFFORT = {
+  off: "none",
+  minimal: "minimal",
+  low: "low",
+  medium: "medium",
+  high: "high",
+  xhigh: "xhigh",
+  max: "max",
+} as const;
+
+function parseReasoningEffortOptions(value: any): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.filter((item): item is string => typeof item === "string");
+}
+
+function buildThinkingLevelMap(
+  model: VeniceModelInfo,
+): Record<string, string | null> | undefined {
+  const options = model.reasoningEffortOptions;
+  if (!model.supportsReasoningEffort || !options || options.length === 0) {
+    return undefined;
+  }
+
+  const available = new Set(options);
+  const entries = Object.entries(PI_THINKING_LEVEL_TO_EFFORT).map(
+    ([level, effort]) => [level, available.has(effort) ? effort : null] as const,
+  );
+  if (entries.every(([, effort]) => effort === null)) return undefined;
+  return Object.fromEntries(entries);
+}
+
 export function normalizeModel(raw: any): VeniceModelInfo {
   const spec = raw?.model_spec ?? {};
   const capabilities = spec.capabilities ?? {};
@@ -230,6 +261,13 @@ export function normalizeModel(raw: any): VeniceModelInfo {
     supportsFunctionCalling: Boolean(capabilities?.supportsFunctionCalling),
     supportsReasoning: Boolean(capabilities?.supportsReasoning),
     supportsReasoningEffort: Boolean(capabilities?.supportsReasoningEffort),
+    reasoningEffortOptions: parseReasoningEffortOptions(
+      capabilities?.reasoningEffortOptions,
+    ),
+    defaultReasoningEffort:
+      typeof capabilities?.defaultReasoningEffort === "string"
+        ? capabilities.defaultReasoningEffort
+        : undefined,
     supportsMultipleImages: Boolean(capabilities?.supportsMultipleImages),
     optimizedForCode: Boolean(capabilities?.optimizedForCode),
   };
@@ -269,6 +307,13 @@ export function coercePersistedModel(raw: any): VeniceModelInfo {
     supportsFunctionCalling: Boolean(raw?.supportsFunctionCalling),
     supportsReasoning: Boolean(raw?.supportsReasoning),
     supportsReasoningEffort: Boolean(raw?.supportsReasoningEffort),
+    reasoningEffortOptions: parseReasoningEffortOptions(
+      raw?.reasoningEffortOptions,
+    ),
+    defaultReasoningEffort:
+      typeof raw?.defaultReasoningEffort === "string"
+        ? raw.defaultReasoningEffort
+        : undefined,
     supportsMultipleImages: Boolean(raw?.supportsMultipleImages),
     optimizedForCode: Boolean(raw?.optimizedForCode),
   };
@@ -303,27 +348,31 @@ export function toProviderModels(state: VeniceState): any[] {
 
   return state.models
     .filter((model) => model.family === "text" && !model.offline)
-    .map((model) => ({
-      id: model.id,
-      name: model.name,
-      reasoning: Boolean(model.supportsReasoning),
-      input:
-        model.supportsVision || model.supportsMultipleImages
-          ? (["text", "image"] as const)
-          : (["text"] as const),
-      cost: {
-        input: costNumber(model.pricing?.input?.usd),
-        output: costNumber(model.pricing?.output?.usd),
-        cacheRead: costNumber(model.pricing?.cache_input?.usd),
-        cacheWrite: costNumber(model.pricing?.cache_write?.usd),
-      },
-      contextWindow: model.contextWindow ?? 32768,
-      maxTokens: model.maxTokens ?? 8192,
-      compat: {
-        supportsDeveloperRole: false,
-        supportsReasoningEffort: Boolean(model.supportsReasoningEffort),
-      },
-    }));
+    .map((model) => {
+      const thinkingLevelMap = buildThinkingLevelMap(model);
+      return {
+        id: model.id,
+        name: model.name,
+        reasoning: Boolean(model.supportsReasoning),
+        input:
+          model.supportsVision || model.supportsMultipleImages
+            ? (["text", "image"] as const)
+            : (["text"] as const),
+        cost: {
+          input: costNumber(model.pricing?.input?.usd),
+          output: costNumber(model.pricing?.output?.usd),
+          cacheRead: costNumber(model.pricing?.cache_input?.usd),
+          cacheWrite: costNumber(model.pricing?.cache_write?.usd),
+        },
+        contextWindow: model.contextWindow ?? 32768,
+        maxTokens: model.maxTokens ?? 8192,
+        ...(thinkingLevelMap ? { thinkingLevelMap } : {}),
+        compat: {
+          supportsDeveloperRole: false,
+          supportsReasoningEffort: Boolean(model.supportsReasoningEffort),
+        },
+      };
+    });
 }
 
 export function renderSavedFiles(
