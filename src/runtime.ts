@@ -1,10 +1,14 @@
 import type {
   ExtensionAPI,
   ExtensionContext,
-} from "@mariozechner/pi-coding-agent";
+} from "@earendil-works/pi-coding-agent";
 
 import { refreshVeniceCatalog } from "./catalog.ts";
-import { toProviderModels, updateStatus } from "./helpers.ts";
+import {
+  toProviderApiKeyRef,
+  toProviderModels,
+  updateStatus,
+} from "./helpers.ts";
 import { VENICE_PROVIDER } from "./constants.ts";
 import {
   applySettingsToState,
@@ -12,7 +16,8 @@ import {
 } from "./settings.ts";
 import {
   defaultState,
-  latestStateFromEntries,
+  latestStateFromBranch,
+  persistModelCache,
   persistState,
   loadModelCache,
 } from "./state.ts";
@@ -29,10 +34,11 @@ export interface VeniceRuntime {
   saveState(): void;
   restoreState(ctx: ExtensionContext): void;
   registerProvider(): void;
-  /** Register provider eagerly during extension load using cached models.
-   * This ensures Venice models are in the registry before pi resolves its
-   * initial model scope, avoiding the "No models match pattern" warning. */
+  /** Register the provider during extension load with cached models when present.
+   * Pi queues factory registrations and applies them before initial model selection. */
   eagerRegisterProvider(): void;
+  /** Fetch the catalog during an async factory when no cached models exist. */
+  loadCatalog(signal?: AbortSignal): Promise<boolean>;
   updateStatus(ctx: ExtensionContext): void;
   refreshModels(ctx?: ExtensionContext, silent?: boolean): Promise<number>;
   queueVideo(
@@ -58,11 +64,20 @@ export interface VeniceRuntime {
     model: string,
     queueId: string,
     signal?: AbortSignal,
+    ctx?: ExtensionContext,
   ): Promise<void>;
 }
 
 export function createVeniceRuntime(pi: ExtensionAPI): VeniceRuntime {
   let state = defaultState();
+
+  const hydrateCachedModels = () => {
+    if (state.models.length > 0) return;
+    const cached = loadModelCache();
+    if (cached && cached.length > 0) {
+      state = { ...state, models: cached };
+    }
+  };
 
   const runtime: VeniceRuntime = {
     getState: () => state,
@@ -73,48 +88,55 @@ export function createVeniceRuntime(pi: ExtensionAPI): VeniceRuntime {
       persistState(pi, state);
     },
     restoreState: (ctx) => {
-      state = latestStateFromEntries(ctx);
-      // If no models from session entries, try loading from persistent cache
-      // so we can register models synchronously before model resolution runs.
-      if (state.models.length === 0) {
-        const cached = loadModelCache();
-        if (cached && cached.length > 0) {
-          state = { ...state, models: cached };
-        }
-      }
-      state = applySettingsToState(state, ctx.cwd);
+      state = latestStateFromBranch(ctx);
+      hydrateCachedModels();
+      state = applySettingsToState(state, ctx.cwd, ctx.isProjectTrusted());
       runtime.registerProvider();
       runtime.updateStatus(ctx);
     },
     eagerRegisterProvider: () => {
-      // Load models from persistent cache so the provider is registered
-      // with known models BEFORE pi resolves its initial model scope.
-      if (state.models.length === 0) {
-        const cached = loadModelCache();
-        if (cached && cached.length > 0) {
-          state = { ...state, models: cached };
-        }
-      }
-      const settings = applySettingsToGlobalState(state);
-      state = settings;
+      hydrateCachedModels();
+      state = applySettingsToGlobalState(state);
       if (state.models.length > 0) {
         runtime.registerProvider();
+      }
+    },
+    loadCatalog: async (signal) => {
+      try {
+        state = await refreshVeniceCatalog(state, signal);
+        persistModelCache(state);
+        runtime.registerProvider();
+        return true;
+      } catch {
+        return false;
       }
     },
     registerProvider: () => {
       pi.registerProvider(VENICE_PROVIDER, {
         baseUrl: state.config.baseUrl,
-        apiKey: state.config.apiKeyEnv,
+        apiKey: toProviderApiKeyRef(state.config.apiKeyEnv),
         authHeader: true,
         api: "openai-completions",
         models: toProviderModels(state),
+        refreshModels: async (context) => {
+          if (!context.allowNetwork) {
+            return toProviderModels(runtime.getState());
+          }
+          const next = await refreshVeniceCatalog(
+            runtime.getState(),
+            context.signal,
+          );
+          state = next;
+          persistModelCache(state);
+          return toProviderModels(state);
+        },
       });
     },
     updateStatus: (ctx) => {
       updateStatus(ctx, state);
     },
     refreshModels: async (ctx, silent = false) => {
-      state = await refreshVeniceCatalog(state);
+      state = await refreshVeniceCatalog(state, ctx?.signal);
       runtime.registerProvider();
       runtime.saveState();
       if (ctx) runtime.updateStatus(ctx);
@@ -151,8 +173,8 @@ export function createVeniceRuntime(pi: ExtensionAPI): VeniceRuntime {
         signal,
         onUpdate,
       ),
-    completeVideo: async (model, queueId, signal) =>
-      completeVideoJob(state, model, queueId, signal),
+    completeVideo: async (model, queueId, signal, ctx) =>
+      completeVideoJob(state, model, queueId, signal, ctx),
   };
 
   return runtime;

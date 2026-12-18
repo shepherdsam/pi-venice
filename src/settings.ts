@@ -2,6 +2,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
+import {
+  CONFIG_DIR_NAME,
+  getAgentDir,
+} from "@earendil-works/pi-coding-agent";
+
 import { USER_CONFIGURABLE_FAMILIES, VENICE_BASE_URL } from "./constants.ts";
 import { isDefaultableFamily, isUserConfigurableFamily } from "./helpers.ts";
 import type { DefaultableFamily, VeniceState } from "./types.ts";
@@ -38,38 +43,6 @@ interface PiVeniceSettings {
       };
     };
   };
-}
-
-/**
- * Better default resolving that Pi's internal `getAgetnDir`
- *
- * @returns correct pi agent dir with support for XDG
- */
-export function piAgentDir(): string {
-  const agentDir = process.env.PI_CODING_AGENT_DIR;
-  if (agentDir && agentDir.length > 0) {
-    if (agentDir === "~") {
-      return homedir();
-    }
-
-    const hasTilde = agentDir.startsWith("~/");
-    if (hasTilde) {
-      return join(homedir(), agentDir.slice(1));
-    }
-
-    return agentDir;
-  }
-
-  const xdg = process.env.XDG_CONFIG_HOME;
-  if (xdg && xdg.length > 0) {
-    const piDir = join(xdg, "pi", "agent");
-    const hasDir = existsSync(piDir);
-    if (hasDir) {
-      return piDir;
-    }
-  }
-
-  return join(homedir(), ".pi", "agent");
 }
 
 function readJsonIfExists(path: string): any {
@@ -159,25 +132,31 @@ function normalizeScopedSettings(
   };
 }
 
-export function loadPiVeniceSettings(cwd: string): PiVeniceSettings {
-  const globalAgentDir = piAgentDir();
+export function loadPiVeniceSettings(
+  cwd: string,
+  projectTrusted = true,
+): PiVeniceSettings {
+  const globalAgentDir = getAgentDir();
   const globalPath = join(globalAgentDir, "settings.json");
-  const projectPath = resolve(cwd, ".pi", "settings.json");
+  const projectPath = resolve(cwd, CONFIG_DIR_NAME, "settings.json");
 
   const globalScoped = normalizeScopedSettings(
     (readJsonIfExists(globalPath)?.["pi-venice"] ?? {}) as PiVeniceSettings,
     globalAgentDir,
   );
-  const projectScoped = normalizeScopedSettings(
-    (readJsonIfExists(projectPath)?.["pi-venice"] ?? {}) as PiVeniceSettings,
-    resolve(cwd, ".pi"),
-  );
+  const projectScoped = projectTrusted
+    ? normalizeScopedSettings(
+        (readJsonIfExists(projectPath)?.["pi-venice"] ??
+          {}) as PiVeniceSettings,
+        resolve(cwd, CONFIG_DIR_NAME),
+      )
+    : {};
 
   return deepMerge(globalScoped, projectScoped);
 }
 
 function loadGlobalOnlySettings(): PiVeniceSettings {
-  const globalAgentDir = piAgentDir();
+  const globalAgentDir = getAgentDir();
   return normalizeScopedSettings(
     (readJsonIfExists(join(globalAgentDir, "settings.json"))?.["pi-venice"] ??
       {}) as PiVeniceSettings,
@@ -186,7 +165,7 @@ function loadGlobalOnlySettings(): PiVeniceSettings {
 }
 
 /** Apply global settings without requiring a project cwd.
- * Reads only <piAgentDir()>/settings.json — does NOT consult project overrides. */
+ * Reads only <agent-dir>/settings.json and does not consult project overrides. */
 export function applySettingsToGlobalState(state: VeniceState): VeniceState {
   const merged = loadGlobalOnlySettings();
   const next: VeniceState = {
@@ -276,8 +255,9 @@ export function applySettingsToGlobalState(state: VeniceState): VeniceState {
 export function applySettingsToState(
   state: VeniceState,
   cwd: string,
+  projectTrusted = true,
 ): VeniceState {
-  const merged = loadPiVeniceSettings(cwd);
+  const merged = loadPiVeniceSettings(cwd, projectTrusted);
   const next: VeniceState = {
     ...state,
     config: {

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { isAbsolute, resolve, join } from "node:path";
 
-import type { ExtensionContext } from "@mariozechner/pi-coding-agent";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import {
   extensionFromMime,
@@ -67,13 +67,17 @@ export async function resolveAsset(
   kind: "image" | "video" | "audio",
   signal?: AbortSignal,
   forceRemoteDownload = false,
+  cwd?: string,
 ): Promise<AssetResolution> {
   const trimmed = input.trim();
   if (!trimmed) throw new Error("Empty asset input.");
 
-  if (existsSync(trimmed)) {
-    const data = await readFile(trimmed);
-    const mimeType = mimeFromExtension(trimmed, `${kind}/octet-stream`);
+  const localPath = isAbsolute(trimmed)
+    ? trimmed
+    : resolve(cwd ?? process.cwd(), trimmed);
+  if (existsSync(localPath)) {
+    const data = await readFile(localPath);
+    const mimeType = mimeFromExtension(localPath, `${kind}/octet-stream`);
     const base64 = data.toString("base64");
     return {
       rawBase64: base64,

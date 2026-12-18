@@ -1,31 +1,25 @@
-import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
+import {
+  getAgentDir,
+  type ExtensionContext,
+} from "@earendil-works/pi-coding-agent";
 
 import { VENICE_PROVIDER } from "./constants.ts";
 import { truncate } from "./helpers.ts";
-import { piAgentDir } from "./settings.ts";
 import type { VeniceState } from "./types.ts";
 
-export function resolveVeniceApiKey(apiKeyEnv: string): string | undefined {
-  if (process.env[apiKeyEnv]) return process.env[apiKeyEnv];
-
-  const authPath = join(piAgentDir(), "auth.json");
-  if (!existsSync(authPath)) return undefined;
-
-  try {
-    const auth = JSON.parse(readFileSync(authPath, "utf-8"));
-    const providerAuth = auth?.[VENICE_PROVIDER];
-    const key = providerAuth?.key;
-    if (typeof key === "string") {
-      const trimmed = key.trim();
-      if (!trimmed) return undefined;
-      return process.env[trimmed] ?? trimmed;
-    }
-  } catch {
-    return undefined;
+async function resolveVeniceApiKey(
+  state: VeniceState,
+  ctx?: ExtensionContext,
+): Promise<string | undefined> {
+  if (ctx) {
+    const auth = await ctx.modelRegistry.getProviderAuth(VENICE_PROVIDER);
+    const apiKey = auth?.auth.apiKey;
+    if (apiKey) return apiKey;
   }
 
-  return undefined;
+  return process.env[state.config.apiKeyEnv];
 }
 
 async function parseResponseError(response: Response): Promise<string> {
@@ -47,15 +41,16 @@ export async function veniceFetch(
   init: RequestInit,
   signal?: AbortSignal,
   requireAuth = true,
+  ctx?: ExtensionContext,
 ): Promise<Response> {
   const headers = new Headers(init.headers ?? {});
   if (!headers.has("Accept")) headers.set("Accept", "application/json");
 
   if (requireAuth) {
-    const apiKey = resolveVeniceApiKey(state.config.apiKeyEnv);
+    const apiKey = await resolveVeniceApiKey(state, ctx);
     if (!apiKey) {
       throw new Error(
-        `Missing Venice API key. Set ${state.config.apiKeyEnv} or configure ${join(piAgentDir(), "auth.json")} for provider \"venice\".`,
+        `Missing Venice API key. Set ${state.config.apiKeyEnv} or configure ${join(getAgentDir(), "auth.json")} for provider \"venice\".`,
       );
     }
     headers.set("Authorization", `Bearer ${apiKey}`);
@@ -82,6 +77,7 @@ export async function veniceJson(
   body: any,
   signal?: AbortSignal,
   requireAuth = true,
+  ctx?: ExtensionContext,
 ): Promise<any> {
   const response = await veniceFetch(
     state,
@@ -96,6 +92,7 @@ export async function veniceJson(
     },
     signal,
     requireAuth,
+    ctx,
   );
   return response.json();
 }

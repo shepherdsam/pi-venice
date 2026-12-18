@@ -5,12 +5,13 @@ import type { VeniceState } from "./types.ts";
 
 export async function refreshVeniceCatalog(
   state: VeniceState,
+  signal?: AbortSignal,
 ): Promise<VeniceState> {
   const response = await veniceFetch(
     state,
     VENICE_MODELS_ENDPOINT,
     { method: "GET" },
-    undefined,
+    signal,
     false,
   );
   const payload = await response.json();

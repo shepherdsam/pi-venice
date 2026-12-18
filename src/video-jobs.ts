@@ -1,4 +1,4 @@
-import type { ExtensionContext } from "@mariozechner/pi-coding-agent";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { veniceFetch, veniceJson } from "./api.ts";
 import { resolveAsset } from "./assets.ts";
@@ -37,19 +37,43 @@ export async function queueVideoJob(
   if (typeof params.audio === "boolean") payload.audio = params.audio;
 
   if (params.image) {
-    const image = await resolveAsset(params.image, "image", signal);
+    const image = await resolveAsset(
+      params.image,
+      "image",
+      signal,
+      false,
+      ctx.cwd,
+    );
     payload.image_url = image.httpUrl ?? image.dataUrl;
   }
   if (params.end_image) {
-    const endImage = await resolveAsset(params.end_image, "image", signal);
+    const endImage = await resolveAsset(
+      params.end_image,
+      "image",
+      signal,
+      false,
+      ctx.cwd,
+    );
     payload.end_image_url = endImage.httpUrl ?? endImage.dataUrl;
   }
   if (params.audio_input) {
-    const audio = await resolveAsset(params.audio_input, "audio", signal);
+    const audio = await resolveAsset(
+      params.audio_input,
+      "audio",
+      signal,
+      false,
+      ctx.cwd,
+    );
     payload.audio_url = audio.httpUrl ?? audio.dataUrl;
   }
   if (params.video_input) {
-    const video = await resolveAsset(params.video_input, "video", signal);
+    const video = await resolveAsset(
+      params.video_input,
+      "video",
+      signal,
+      false,
+      ctx.cwd,
+    );
     payload.video_url = video.httpUrl ?? video.dataUrl;
   }
   if (
@@ -58,13 +82,26 @@ export async function queueVideoJob(
   ) {
     payload.reference_image_urls = await Promise.all(
       params.reference_images.map(async (value: string) => {
-        const image = await resolveAsset(value, "image", signal);
+        const image = await resolveAsset(
+          value,
+          "image",
+          signal,
+          false,
+          ctx.cwd,
+        );
         return image.httpUrl ?? image.dataUrl;
       }),
     );
   }
 
-  const data = await veniceJson(state, "/video/queue", payload, signal, true);
+  const data = await veniceJson(
+    state,
+    "/video/queue",
+    payload,
+    signal,
+    true,
+    ctx,
+  );
   const queueId = String(data?.queue_id ?? "");
   if (!queueId)
     throw new Error("Venice video queue did not return a queue_id.");
@@ -93,6 +130,7 @@ export async function completeVideoJob(
   model: string,
   queueId: string,
   signal?: AbortSignal,
+  ctx?: ExtensionContext,
 ): Promise<void> {
   await veniceJson(
     state,
@@ -100,6 +138,7 @@ export async function completeVideoJob(
     { model, queue_id: queueId },
     signal,
     true,
+    ctx,
   );
 }
 
@@ -108,6 +147,7 @@ async function retrieveVideoOnce(
   model: string,
   queueId: string,
   signal?: AbortSignal,
+  ctx?: ExtensionContext,
 ): Promise<
   | { status: "processing"; data: any }
   | { status: "done"; data: Buffer; mimeType: string }
@@ -129,6 +169,7 @@ async function retrieveVideoOnce(
     },
     signal,
     true,
+    ctx,
   );
 
   const contentType = response.headers.get("content-type") ?? "";
@@ -176,7 +217,13 @@ export async function pollForVideoJob(
 
   while (Date.now() - started < timeoutMs) {
     const currentState = deps.getState();
-    const step = await retrieveVideoOnce(currentState, model, queueId, signal);
+    const step = await retrieveVideoOnce(
+      currentState,
+      model,
+      queueId,
+      signal,
+      ctx,
+    );
     if (step.status === "done") {
       const savedFile = await saveOutputBuffer(
         ctx,
@@ -206,14 +253,35 @@ export async function pollForVideoJob(
 
       if (options.cleanup ?? true) {
         try {
-          await completeVideoJob(deps.getState(), model, queueId, signal);
+          await completeVideoJob(deps.getState(), model, queueId, signal, ctx);
+          const key = makeJobKey(model, queueId);
           const next = deps.getState();
-          if (next.videoJobs[makeJobKey(model, queueId)]) {
-            next.videoJobs[makeJobKey(model, queueId)].status = "cleaned";
-            deps.setState({ ...next, videoJobs: { ...next.videoJobs } });
+          const job = next.videoJobs[key];
+          if (job) {
+            deps.setState({
+              ...next,
+              videoJobs: {
+                ...next.videoJobs,
+                [key]: { ...job, status: "cleaned" },
+              },
+            });
           }
-        } catch {
-          // keep successful download even if cleanup fails
+        } catch (error) {
+          const key = makeJobKey(model, queueId);
+          const next = deps.getState();
+          const job = next.videoJobs[key];
+          if (job) {
+            deps.setState({
+              ...next,
+              videoJobs: {
+                ...next.videoJobs,
+                [key]: {
+                  ...job,
+                  lastError: error instanceof Error ? error.message : String(error),
+                },
+              },
+            });
+          }
         }
       }
 

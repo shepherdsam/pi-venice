@@ -4,7 +4,7 @@ import test from "node:test";
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier === "@mariozechner/pi-tui") {
+    if (specifier === "@earendil-works/pi-tui") {
       return {
         url: "data:text/javascript,export class Text {}",
         shortCircuit: true,

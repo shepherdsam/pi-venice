@@ -1,5 +1,5 @@
-import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
-import { Text } from "@mariozechner/pi-tui";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Text } from "@earendil-works/pi-tui";
 
 import { veniceFetch } from "../api.ts";
 import { resolveAsset } from "../assets.ts";
@@ -69,7 +69,13 @@ export function registerVeniceImageEditTools(
       });
 
       try {
-        const image = await resolveAsset(params.image, "image", signal);
+        const image = await resolveAsset(
+          params.image,
+          "image",
+          signal,
+          false,
+          ctx.cwd,
+        );
         const payload: Record<string, any> = {
           model,
           prompt: params.prompt,
@@ -90,6 +96,7 @@ export function registerVeniceImageEditTools(
           },
           signal,
           true,
+          ctx,
         );
 
         const mimeType = response.headers.get("content-type") ?? "image/png";
@@ -201,7 +208,7 @@ export function registerVeniceImageEditTools(
       try {
         const images = await Promise.all(
           params.images.map((value: string) =>
-            resolveAsset(value, "image", signal),
+            resolveAsset(value, "image", signal, false, ctx.cwd),
           ),
         );
 
@@ -222,6 +229,7 @@ export function registerVeniceImageEditTools(
           },
           signal,
           true,
+          ctx,
         );
 
         const mimeType = response.headers.get("content-type") ?? "image/png";

@@ -1,5 +1,5 @@
-import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
-import { Text } from "@mariozechner/pi-tui";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Text } from "@earendil-works/pi-tui";
 
 import { veniceJson } from "../api.ts";
 import { resolveAsset } from "../assets.ts";
@@ -65,6 +65,8 @@ export function registerVeniceVideoTools(
               params.video_input,
               "video",
               signal,
+              false,
+              ctx.cwd,
             );
             quotePayload.video_url = video.httpUrl ?? video.dataUrl;
           }
@@ -74,6 +76,7 @@ export function registerVeniceVideoTools(
             quotePayload,
             signal,
             true,
+            ctx,
           );
           const amount = Number(quote?.quote ?? 0);
           return {
@@ -290,13 +293,23 @@ export function registerVeniceVideoTools(
       }
 
       try {
-        await runtime.completeVideo(params.model, params.queue_id, signal);
+        await runtime.completeVideo(
+          params.model,
+          params.queue_id,
+          signal,
+          ctx,
+        );
         const key = makeJobKey(params.model, params.queue_id);
         const next = runtime.getState();
-        if (next.videoJobs[key]) {
-          next.videoJobs[key].status = "cleaned";
-          next.videoJobs[key].updatedAt = Date.now();
-          runtime.setState({ ...next, videoJobs: { ...next.videoJobs } });
+        const job = next.videoJobs[key];
+        if (job) {
+          runtime.setState({
+            ...next,
+            videoJobs: {
+              ...next.videoJobs,
+              [key]: { ...job, status: "cleaned", updatedAt: Date.now() },
+            },
+          });
           runtime.saveState();
           runtime.updateStatus(ctx);
         }

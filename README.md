@@ -60,20 +60,19 @@ The extension can track broader Venice catalog families such as:
 
 ## Authentication
 
-The extension currently supports **API key authentication**.
+The extension currently supports **API key authentication**. It resolves the key through Pi's provider authentication:
 
-It looks for a Venice API key in either:
+- the environment variable named by `apiKeyEnv`, `VENICE_API_KEY` by default
+- the stored `venice` credential in Pi's `auth.json` in the agent directory, usually `~/.pi/agent/auth.json`
+- a runtime `--api-key` value passed to Pi
 
-- env variables like `VENICE_API_KEY` (or custom one)
-- global pi config auth (`~/.config/pi/agent/auth.json` or `~/.pi/agent/auth.json`)
-
-Example `auth.json` using an environment variable name:
+Example `auth.json` using an environment variable:
 
 ```json
 {
   "venice": {
     "type": "api_key",
-    "key": "VENICE_API_KEY"
+    "key": "$VENICE_API_KEY"
   }
 }
 ```
@@ -88,6 +87,8 @@ Example `auth.json` using a literal API key:
   }
 }
 ```
+
+Pi also accepts a leading `!command` in `key` to read the key from a secret manager.
 
 OAuth is **not implemented** in this extension today. If Venice exposes a stable OAuth flow in the future, it could be added through Pi's custom-provider OAuth hooks and `/login`, but that is not wired up yet.
 

@@ -1,7 +1,8 @@
-import type {
-  ExtensionAPI,
-  ExtensionContext,
-} from "@mariozechner/pi-coding-agent";
+import {
+  getAgentDir,
+  type ExtensionAPI,
+  type ExtensionContext,
+} from "@earendil-works/pi-coding-agent";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -16,14 +17,15 @@ import {
   isDefaultableFamily,
   isUserConfigurableFamily,
 } from "./helpers.ts";
-import { piAgentDir } from "./settings.ts";
 import type {
   DefaultableFamily,
   VeniceModelInfo,
   VeniceState,
 } from "./types.ts";
 
-const MODEL_CACHE_PATH = join(piAgentDir(), "venice-model-cache.json");
+function modelCachePath(): string {
+  return join(getAgentDir(), "venice-model-cache.json");
+}
 
 export function defaultState(): VeniceState {
   return {
@@ -63,7 +65,7 @@ export function persistState(pi: ExtensionAPI, state: VeniceState) {
 export function persistModelCache(state: VeniceState) {
   try {
     writeFileSync(
-      MODEL_CACHE_PATH,
+      modelCachePath(),
       JSON.stringify({ models: state.models }),
       "utf-8",
     );
@@ -74,8 +76,9 @@ export function persistModelCache(state: VeniceState) {
 
 export function loadModelCache(): VeniceModelInfo[] | null {
   try {
-    if (!existsSync(MODEL_CACHE_PATH)) return null;
-    const raw = JSON.parse(readFileSync(MODEL_CACHE_PATH, "utf-8"));
+    const cachePath = modelCachePath();
+    if (!existsSync(cachePath)) return null;
+    const raw = JSON.parse(readFileSync(cachePath, "utf-8"));
     if (!Array.isArray(raw?.models)) return null;
     return raw.models.map(coercePersistedModel);
   } catch {
@@ -83,9 +86,9 @@ export function loadModelCache(): VeniceModelInfo[] | null {
   }
 }
 
-export function latestStateFromEntries(ctx: ExtensionContext): VeniceState {
+export function latestStateFromBranch(ctx: ExtensionContext): VeniceState {
   let latest: any;
-  for (const entry of ctx.sessionManager.getEntries()) {
+  for (const entry of ctx.sessionManager.getBranch()) {
     if (entry.type === "custom" && entry.customType === STATE_ENTRY_TYPE) {
       latest = entry.data;
     }
@@ -195,6 +198,7 @@ export function latestStateFromEntries(ctx: ExtensionContext): VeniceState {
             : next.config.storage.files.s3,
       },
     },
+    tools: typeof config.tools === "boolean" ? config.tools : next.config.tools,
     lastRefreshAt:
       typeof config.lastRefreshAt === "number"
         ? config.lastRefreshAt

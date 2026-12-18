@@ -1,5 +1,5 @@
-import { StringEnum } from "@mariozechner/pi-ai";
-import { Type } from "@sinclair/typebox";
+import { StringEnum } from "@earendil-works/pi-ai";
+import { Type, type TUnsafe } from "typebox";
 
 import {
   ASPECT_RATIOS,
@@ -11,13 +11,20 @@ import {
   VIDEO_RESOLUTIONS,
 } from "./constants.ts";
 
-export const FamilySchema = StringEnum(FILTER_FAMILIES);
-export const ConfigurableFamilySchema = StringEnum(USER_CONFIGURABLE_FAMILIES);
-export const ImageFormatSchema = StringEnum(IMAGE_FORMATS);
-export const AspectRatioSchema = StringEnum(ASPECT_RATIOS);
-export const VideoDurationSchema = StringEnum(VIDEO_DURATIONS);
-export const VideoAspectSchema = StringEnum(VIDEO_ASPECTS);
-export const VideoResolutionSchema = StringEnum(VIDEO_RESOLUTIONS);
+function stringEnum<T extends readonly string[]>(
+  values: T,
+  options?: { description?: string; default?: T[number] },
+): TUnsafe<T[number]> {
+  return StringEnum(values, options) as unknown as TUnsafe<T[number]>;
+}
+
+export const FamilySchema = stringEnum(FILTER_FAMILIES);
+export const ConfigurableFamilySchema = stringEnum(USER_CONFIGURABLE_FAMILIES);
+export const ImageFormatSchema = stringEnum(IMAGE_FORMATS);
+export const AspectRatioSchema = stringEnum(ASPECT_RATIOS);
+export const VideoDurationSchema = stringEnum(VIDEO_DURATIONS);
+export const VideoAspectSchema = stringEnum(VIDEO_ASPECTS);
+export const VideoResolutionSchema = stringEnum(VIDEO_RESOLUTIONS);
 
 export const ListModelsParams = Type.Object({
   family: Type.Optional(FamilySchema),

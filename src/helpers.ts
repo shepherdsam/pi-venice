@@ -1,5 +1,5 @@
-import type { ExtensionContext } from "@mariozechner/pi-coding-agent";
-import { Text } from "@mariozechner/pi-tui";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { Text } from "@earendil-works/pi-tui";
 
 import {
   CATALOG_FAMILIES,
@@ -34,6 +34,13 @@ export function slug(value: string, max = 48): string {
 
 export function makeJobKey(model: string, queueId: string): string {
   return `${model}:${queueId}`;
+}
+
+export function toProviderApiKeyRef(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "$VENICE_API_KEY";
+  if (trimmed.startsWith("$") || trimmed.startsWith("!")) return trimmed;
+  return `$${trimmed}`;
 }
 
 export function isHttpUrl(value: string): boolean {

@@ -41,6 +41,7 @@ export interface VeniceVideoJob {
   status: "queued" | "processing" | "done" | "cleaned" | "failed";
   savedPath?: string;
   lastKnownEtaMs?: number;
+  lastError?: string;
   updatedAt: number;
 }
 

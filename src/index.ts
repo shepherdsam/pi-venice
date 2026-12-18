@@ -1,29 +1,36 @@
-import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-// import { applyExtensionDefaults } from "../themeMap.ts";
 import { registerVeniceCommands } from "./commands.ts";
 import { notify } from "./helpers.ts";
 import { createVeniceRuntime } from "./runtime.ts";
 import { registerVeniceTools } from "./tools/index.ts";
 
-export default function (pi: ExtensionAPI) {
+function isOfflineMode(): boolean {
+  const value = process.env.PI_OFFLINE?.trim().toLowerCase();
+  return Boolean(value && value !== "0" && value !== "false" && value !== "no");
+}
+
+export default async function (pi: ExtensionAPI) {
   const runtime = createVeniceRuntime(pi);
 
-  // Eagerly register provider with cached models during extension loading.
-  // This ensures Venice models are available when pi resolves its initial
-  // model scope, before the async session_start event fires.
   runtime.eagerRegisterProvider();
+  if (runtime.getState().models.length === 0 && !isOfflineMode()) {
+    await runtime.loadCatalog(AbortSignal.timeout(15_000));
+  }
 
   registerVeniceCommands(pi, runtime);
 
-  const toolsEnabled = runtime.getState().config.tools !== false;
-  if (toolsEnabled) {
+  let toolsRegistered = false;
+  const ensureToolsRegistered = () => {
+    if (toolsRegistered) return;
+    if (runtime.getState().config.tools === false) return;
+    toolsRegistered = true;
     registerVeniceTools(pi, runtime);
-  }
+  };
 
   const restoreAndUpdate = async (ctx: any) => {
-    // applyExtensionDefaults(import.meta.url, ctx);
     runtime.restoreState(ctx);
+    ensureToolsRegistered();
   };
 
   pi.on("session_start", async (event: any, ctx) => {
@@ -33,7 +40,7 @@ export default function (pi: ExtensionAPI) {
     const shouldRefreshCatalog =
       reason === undefined || reason === "startup" || reason === "reload";
 
-    if (!shouldRefreshCatalog) return;
+    if (!shouldRefreshCatalog || isOfflineMode()) return;
 
     try {
       await runtime.refreshModels(ctx, true);

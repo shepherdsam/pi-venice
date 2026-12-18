@@ -1,5 +1,5 @@
-import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
-import { Text } from "@mariozechner/pi-tui";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Text } from "@earendil-works/pi-tui";
 
 import { veniceFetch, veniceJson } from "../api.ts";
 import { resolveAsset } from "../assets.ts";
@@ -97,6 +97,7 @@ export function registerVeniceImageTools(
           payload,
           signal,
           true,
+          ctx,
         );
         const images = Array.isArray(data?.images) ? data.images : [];
         const format = params.format ?? "webp";
@@ -202,7 +203,13 @@ export function registerVeniceImageTools(
       });
 
       try {
-        const image = await resolveAsset(params.image, "image", signal, true);
+        const image = await resolveAsset(
+          params.image,
+          "image",
+          signal,
+          true,
+          ctx.cwd,
+        );
         const payload: Record<string, any> = { image: image.rawBase64 };
         if (params.scale !== undefined) payload.scale = params.scale;
         if (params.enhance !== undefined) payload.enhance = params.enhance;
@@ -226,6 +233,7 @@ export function registerVeniceImageTools(
           },
           signal,
           true,
+          ctx,
         );
 
         const mimeType = response.headers.get("content-type") ?? "image/png";
@@ -311,7 +319,13 @@ export function registerVeniceImageTools(
       });
 
       try {
-        const image = await resolveAsset(params.image, "image", signal);
+        const image = await resolveAsset(
+          params.image,
+          "image",
+          signal,
+          false,
+          ctx.cwd,
+        );
         const payload: Record<string, any> = image.httpUrl
           ? { image_url: image.httpUrl }
           : { image: image.rawBase64 };
@@ -330,6 +344,7 @@ export function registerVeniceImageTools(
           },
           signal,
           true,
+          ctx,
         );
 
         const mimeType = response.headers.get("content-type") ?? "image/png";
