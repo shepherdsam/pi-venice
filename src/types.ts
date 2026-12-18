@@ -28,6 +28,8 @@ export interface VeniceModelInfo {
   supportsFunctionCalling?: boolean;
   supportsReasoning?: boolean;
   supportsReasoningEffort?: boolean;
+  reasoningEffortOptions?: string[];
+  defaultReasoningEffort?: string;
   supportsMultipleImages?: boolean;
   optimizedForCode?: boolean;
 }

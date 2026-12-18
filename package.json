@@ -18,7 +18,8 @@
     "README.md"
   ],
   "scripts": {
-    "typecheck": "bunx tsgo-dev -p ./tsconfig.json"
+    "typecheck": "bunx tsgo-dev -p ./tsconfig.json",
+    "test": "node --test test/*.test.ts"
   },
   "pi": {
     "extensions": [
